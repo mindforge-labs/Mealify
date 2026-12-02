@@ -33,6 +33,8 @@ BHX sử dụng:
 ```text
 Phone Number
     ↓
+Check phone exists
+    ↓
 Create Login Session
     ↓
 OTP
@@ -111,7 +113,7 @@ Phải lưu DB.
 Ví dụ:
 
 ```text
-1097069892
+<customer-id>
 ```
 
 Được sử dụng trong hầu hết Ecommerce APIs.
@@ -127,7 +129,7 @@ Phải lưu DB.
 Ví dụ:
 
 ```text
-3dcfc0ca-6c1f-4b5a-92a4-267fc77be239
+<stable-device-uuid>
 ```
 
 Quan trọng ngang Refresh Token.
@@ -240,29 +242,39 @@ Commerce APIs
 
 ---
 
-# Step 1 - Create Login Session
+# Step 1 - Check Phone and Create Login Session
 
 ## Purpose
 
-Yêu cầu gửi OTP tới số điện thoại.
+Kiểm tra số điện thoại BHX trước, sau đó yêu cầu gửi OTP.
 
 ---
 
-## URL
+## Check Phone URL
+
+```http
+GET
+https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/profile/adhoc/is-exist?phoneNumber=<phoneNumber>
+```
+
+The response's `data` field is a boolean. Create the OTP session only when it is `true`.
+
+## Create Session URL
 
 ```http
 POST
 https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/sessions
 ```
 
+Both requests send the same generated or persisted `deviceid` header.
+
 ---
 
-## Request
+## Create Session Request
 
 ```json
 {
-  "phoneNumber": "0348018758",
-  "wardId": 101463
+  "phoneNumber": "<phoneNumber>"
 }
 ```
 
@@ -276,8 +288,7 @@ https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/sessions
   "isSuccess": true,
   "data": {
     "flow": "otp",
-    "sessionId":
-      "c9025c36-6fc6-447c-a9fe-4e7d75a7e503",
+    "sessionId": "<session-id>",
     "expiresIn": 120
   }
 }
@@ -302,10 +313,8 @@ https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/sessions
 
 ```json
 {
-  "phoneNumber": "0348018758",
-
-  "sessionId":
-    "c9025c36-6fc6-447c-a9fe-4e7d75a7e503",
+  "phoneNumber": "<phoneNumber>",
+  "sessionId": "<session-id>",
 
   "expiredIn": 120
 }
@@ -334,15 +343,11 @@ https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/verify
 
 ```json
 {
-  "sessionId":
-    "c9025c36-6fc6-447c-a9fe-4e7d75a7e503",
+  "sessionId": "<session-id>",
 
-  "otp": "105484",
+  "otp": "<otp>",
 
-  "deviceId":
-    "3dcfc0ca-6c1f-4b5a-92a4-267fc77be239",
-
-  "wardId": 101463
+  "deviceId": "<stable-device-uuid>"
 }
 ```
 
@@ -368,10 +373,10 @@ https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/verify
     "refreshExpiresIn": 15552000,
 
     "customerId":
-      "1097069892",
+      "<customer-id>",
 
     "identityKey":
-      "jMYyEGGUs4BYAJSEkEJbCjfE1RaWPZHn3vSFf9AWN-8"
+      "<identity-key>"
   }
 }
 ```
@@ -387,10 +392,10 @@ https://api.bachhoaxanh.com/gw/bhx-api-identity/api/v1/auth/aio/verify
   "expiresIn": 300,
 
   "customerId":
-      "1097069892",
+      "<customer-id>",
 
   "identityKey":
-      "jMYyEGGUs..."
+      "<identity-key>"
 }
 ```
 
@@ -407,9 +412,9 @@ Set-Cookie
 
 kc_refresh_token=...
 
-kc_customer_id=1097069892
+kc_customer_id=<customer-id>
 
-kc_device_id=3dcfc0ca...
+kc_device_id=<stable-device-uuid>
 ```
 
 ---
@@ -435,19 +440,19 @@ Không gửi cookie/token cho Telegram, LLM hoặc log. Nếu response refresh t
 ```json
 {
   "phoneNumber":
-      "0348018758",
+      "<phoneNumber>",
 
   "customerId":
-      "1097069892",
+      "<customer-id>",
 
   "deviceId":
-      "3dcfc0ca-6c1f-4b5a-92a4-267fc77be239",
+      "<stable-device-uuid>",
 
   "refreshTokenCiphertext":
       "encrypted kc_refresh_token",
 
   "identityKey":
-      "jMYyEGGUs..."
+      "<identity-key>"
 }
 ```
 
@@ -486,7 +491,7 @@ Generate UUID
 Ví dụ:
 
 ```text
-3dcfc0ca-6c1f-4b5a-92a4-267fc77be239
+<stable-device-uuid>
 ```
 
 ---
@@ -582,7 +587,7 @@ kc_refresh_token=<refresh-token>
     "expiresIn": 300,
 
     "customerId":
-      "1097069892"
+        "<customer-id>"
   }
 }
 ```
@@ -598,7 +603,7 @@ kc_refresh_token=<refresh-token>
   "expiresIn": 300,
 
   "customerId":
-      "1097069892"
+      "<customer-id>"
 }
 ```
 
@@ -663,10 +668,10 @@ Các API Ecommerce cần:
 ```json
 {
   "customerId":
-      "1097069892",
+      "<customer-id>",
 
   "deviceId":
-      "3dcfc0ca-6c1f-4b5a-92a4-267fc77be239",
+      "<stable-device-uuid>",
 
   "accessToken":
       "..."
@@ -693,16 +698,16 @@ Authorization:
 Bearer {accessToken}
 
 customer-id:
-1097069892
+<customer-id>
 
 deviceid:
-3dcfc0ca-6c1f-4b5a-92a4-267fc77be239
+<stable-device-uuid>
 
 platform:
 webnew
 
 xapikey:
-bhx-api-core-2022
+<configured-xapikey>
 ```
 
 ---
@@ -755,10 +760,10 @@ Sau khi Auth thành công, Ecommerce Module cần các field sau:
 ```json
 {
   "customerId":
-      "1097069892",
+      "<customer-id>",
 
   "deviceId":
-      "3dcfc0ca-6c1f-4b5a-92a4-267fc77be239",
+      "<stable-device-uuid>",
 
   "refreshTokenCiphertext":
       "...",
