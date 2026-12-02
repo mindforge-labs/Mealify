@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model BhxAccount {
+  telegramUserId         String   @id @map("telegram_user_id") @db.VarChar(32)
+  phoneNumber            String?  @map("phone_number") @db.VarChar(20)
+  customerId             String?  @map("customer_id") @db.VarChar(50)
+  deviceId               String?  @map("device_id") @db.VarChar(100)
+  refreshTokenCiphertext String?  @map("refresh_token_ciphertext") @db.Text
+  identityKey            String?  @map("identity_key") @db.Text
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("bhx_account")
+}
+
+model ConversationSession {
+  telegramUserId String   @id @map("telegram_user_id") @db.VarChar(32)
+  state          String   @default("NOT_LOGGED_IN") @db.VarChar(50)
+  contextJson    Json     @default("{}") @map("context_json") @db.JsonB
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("conversation_session")
+}
