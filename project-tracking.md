@@ -4,9 +4,9 @@ Last updated: 2026-12-02
 
 ## Current Status
 
-- **Current phase:** Backend base and database schema — complete.
+- **Current phase:** BHX commerce workflow scaffold — in progress.
 - **Next phase:** Telegram integration and BHX authentication — not started.
-- **MVP status:** Foundation is in place; no user-facing meal, Telegram, or BHX workflows are implemented yet.
+- **MVP status:** Foundation and deterministic commerce workflow are in place; Telegram and live BHX integrations remain unimplemented.
 
 ## Phase Overview
 
@@ -16,7 +16,7 @@ Last updated: 2026-12-02
 | 1. Backend base and schema | NestJS project, feature-module skeletons, Prisma models and initial migration | Complete |
 | 2. Telegram and BHX authentication | Private-chat bot, Telegram user/session mapping, OTP, secure refresh-cookie handling | Not started |
 | 3. Meal planning | Meal suggestions, meal-plan output and shopping-list generation | Not started |
-| 4. BHX commerce | Product matching, cart operations, delivery, checkout, QR payment and cancellation | Not started |
+| 4. BHX commerce | Product matching, cart operations, delivery, checkout, QR payment and cancellation | Scaffolded |
 | 5. End-to-end and deployment | Flow tests, error handling, deployment configuration and MVP demo | Not started |
 
 ## Completed
@@ -28,6 +28,9 @@ Last updated: 2026-12-02
 - Generated the initial PostgreSQL migration at `prisma/migrations/20261202135000_init/migration.sql`.
 - Added `.env.example`, setup instructions and npm scripts.
 - Verified `npm run build`, `prisma validate` and `npm audit` (0 reported vulnerabilities).
+- Added the BHX commerce contract port and an unconfigured adapter that fails explicitly without making network calls.
+- Added commerce workflow state transitions and persisted per-user cart/checkout context, including explicit confirmation before order submission and cancellation.
+- Added a focused state-machine test command: `npm run test:commerce`.
 
 ## Remaining Work / Next Actions
 
@@ -43,14 +46,20 @@ Last updated: 2026-12-02
 ### Later phases
 
 - [ ] Implement meal suggestion and structured meal-plan/shopping-list generation.
-- [ ] Implement BHX product search and deterministic cart/checkout workflows.
-- [ ] Require explicit user confirmation before order submission; keep order and cancellation actions outside LLM control.
+- [x] Scaffold BHX product search and deterministic cart/checkout workflows against the API contract.
+- [ ] Implement and configure the live BHX commerce adapter; resolve how an initial `cartId` is obtained.
+- [ ] Confirm BHX delivery method semantics and validate real responses against the contract.
+- [x] Enforce short-lived explicit confirmations in the commerce workflow before order submission and cancellation.
+- [ ] Keep confirmation/submission methods outside LLM control when the agent integration is added.
 - [ ] Test the complete Telegram-to-payment flow and prepare deployment.
 
 ## Important Notes
 
 - The initial migration has been generated but **has not been applied** to a PostgreSQL database.
-- Feature modules are scaffolding only. Telegram handling, OTP, credential encryption, agent behavior and BHX API calls are not implemented.
+- Telegram handling, OTP, credential encryption and agent behavior are not implemented.
+- The BHX commerce adapter intentionally returns HTTP 503 until a real adapter is configured; no live BHX calls have been made.
+- The contract requires `cartId` for location/cart operations but does not define the bootstrap flow; callers must currently provide it.
+- Order submission and cancellation require short-lived confirmation tokens enforced by the workflow service; these methods must not be exposed directly to the LLM.
 - `CREDENTIAL_ENCRYPTION_KEY` is documented in `.env.example` but is not consumed by code yet.
 - Build and schema validation were verified; no integration tests or live BHX/Telegram calls have been run.
 

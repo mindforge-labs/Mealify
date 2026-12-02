@@ -49,4 +49,10 @@ The health endpoint is available at `http://localhost:3000/health`.
 
 Prisma Client is generated from `prisma/schema.prisma` during build and development startup. The Prisma CLI and client are pinned to 6.12.0 to avoid currently audited vulnerable transitive versions in newer releases.
 
-The feature modules are scaffolding only; Telegram handling, BHX calls, and business workflows are not implemented yet.
+The commerce module includes a deterministic cart and checkout workflow with explicit order/cancellation confirmation guards. The BHX commerce adapter is currently unconfigured and returns a clear service-unavailable error; live BHX calls, Telegram handling, and authentication are not implemented yet.
+
+Run the focused commerce state-machine tests with:
+
+```powershell
+npm run test:commerce
+```

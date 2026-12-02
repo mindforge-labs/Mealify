@@ -10,6 +10,7 @@
     "prestart:dev": "prisma generate",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main.js",
+    "test:commerce": "npm run build && node --test test/commerce-state-machine.test.cjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
