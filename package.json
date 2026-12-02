@@ -12,6 +12,8 @@
     "start:prod": "node dist/main.js",
     "test:commerce": "npm run build && node --test test/commerce-state-machine.test.cjs",
     "test:auth": "npm run build && node --test test/auth-workflow.test.cjs",
+    "test:bhx-profile": "npm run build && node --test test/bhx-profile.test.cjs",
+    "test:agent": "npm run build && node --test test/agent-meal-planning.test.cjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",

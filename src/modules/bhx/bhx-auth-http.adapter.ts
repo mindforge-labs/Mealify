@@ -223,11 +223,11 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
         responseCode === 401
       ) {
         throw new UnauthorizedException(
-          `BHX rejected the authentication request (code ${responseCode ?? response.status})`,
+          `BHX rejected the authentication request at ${path} (code ${responseCode ?? response.status})`,
         );
       }
       throw new BadGatewayException(
-        `BHX authentication API rejected the request (HTTP ${response.status}${responseCode === undefined ? '' : `, BHX code ${responseCode}`})`,
+        `BHX authentication API rejected the request at ${path} (HTTP ${response.status}${responseCode === undefined ? '' : `, BHX code ${responseCode}`})`,
       );
     }
 

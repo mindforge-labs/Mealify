@@ -10,6 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service';
+import { BhxAuthService } from '../auth/bhx-auth.service';
 import {
   AddCartRequest,
   BhxAddress,
@@ -76,13 +77,19 @@ export class CommerceWorkflowService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly auth: BhxAuthService,
     @Inject(BHX_COMMERCE_PORT)
     private readonly bhx: BhxCommercePort,
   ) {}
 
   async getProfile(telegramUserId: string) {
     await this.requireBhxAccount(telegramUserId);
-    return this.bhx.getFullProfile(this.callContext(telegramUserId));
+    const authContext =
+      await this.auth.getAuthenticatedContext(telegramUserId);
+    return this.bhx.getFullProfile({
+      ...this.callContext(telegramUserId),
+      ...authContext,
+    });
   }
 
   async prepareDeliveryLocation(
@@ -107,7 +114,10 @@ export class CommerceWorkflowService {
       }
 
       const profile = await this.bhx.getFullProfile(
-        this.callContext(telegramUserId),
+        {
+          ...this.callContext(telegramUserId),
+          ...(await this.auth.getAuthenticatedContext(telegramUserId)),
+        },
       );
       const address = input.existingAddressId !== undefined
         ? this.findProfileAddress(profile.addressReceiver, input.existingAddressId)

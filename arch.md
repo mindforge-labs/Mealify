@@ -201,6 +201,8 @@ Meal Planning
 Shopping List
 ```
 
+Gemini trả ba lựa chọn món gia đình Việt Nam thường ngày cho mỗi meal slot được yêu cầu, kèm tên món, mô tả và nguyên liệu bằng tiếng Việt; response tuân theo JSON schema và system instruction. Backend kiểm tra schema, lưu các lựa chọn ở trạng thái chờ user; chỉ sau khi user chọn tối đa một món cho mỗi slot, backend mới gộp nguyên liệu của các món đã chọn và lưu shopping list vào conversation context. Gemini không có tool gọi BHX hay thao tác cart/order.
+
 Không xử lý:
 
 ```text
@@ -488,9 +490,7 @@ Ví dụ:
 
 ---
 
-# State Machine
-
-Conversation được điều khiển bởi state machine.
+# Conversation and Workflow State
 
 ---
 
@@ -502,18 +502,13 @@ NOT_LOGGED_IN
 LOGIN_PENDING
     ↓
 IDLE
-    ↓
-MEAL_PLAN_READY
-    ↓
-SHOPPING_LIST_READY
-    ↓
-CART_READY
-    ↓
-ORDER_CREATED
-    ↓
-PAYMENT_PENDING
-    ↓
-COMPLETED
+
+Agent context (`contextJson.agent.state`):
+IDLE → AWAITING_MEAL_SELECTION → SHOPPING_LIST_READY
+
+Commerce context:
+LOCATION_READY → CART_READY → CART_VALIDATED → DELIVERY_SLOT_SELECTED
+    → AWAITING_ORDER_CONFIRMATION → ORDER_CREATED → PAYMENT_PENDING → COMPLETED
 ```
 
 ---
@@ -578,15 +573,26 @@ Yêu cầu meal plan
 
 ---
 
-## MEAL_PLAN_READY
+## AWAITING_MEAL_SELECTION
 
-Đã tạo meal plan.
+Đã lưu các lựa chọn Gemini; đang chờ user chọn tối đa một món cho mỗi slot. User có thể bỏ qua slot.
 
 Context:
 
 ```json
 {
-  "mealPlan": {}
+  "suggestionId": "...",
+  "date": "YYYY-MM-DD",
+  "servings": 2,
+  "mealSlots": ["dinner"],
+  "suggestions": [
+    {
+      "optionId": "dinner-1",
+      "slot": "dinner",
+      "dishName": "...",
+      "ingredients": []
+    }
+  ]
 }
 ```
 
@@ -595,14 +601,16 @@ Context:
 Allowed:
 
 ```text
-Generate Shopping List
+Select one option per meal slot
+
+Request new suggestions
 ```
 
 ---
 
 ## SHOPPING_LIST_READY
 
-Đã sinh shopping list.
+Đã tạo shopping list chỉ từ các món user đã chọn.
 
 Context:
 
@@ -617,9 +625,9 @@ Context:
 Allowed:
 
 ```text
-Mua luôn
+Select shopping items to buy
 
-Chỉnh shopping list
+Pass confirmed items to the commerce workflow
 ```
 
 ---

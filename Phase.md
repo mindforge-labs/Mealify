@@ -40,6 +40,9 @@ Không nhằm xây dựng hệ thống:
 ## Decisions For Coding Phase
 
 - Messaging platform: Telegram Bot; MVP chỉ hỗ trợ chat riêng với bot.
+- AI provider: Google Gemini API, configured via `GEMINI_API_KEY`; generated meal plans use structured JSON validated by the backend.
+- Agent first suggests three meal options per requested slot and waits for the user's selection. The backend builds a shopping list only from selected meals and aggregates ingredients deterministically.
+- The LLM does not select meals for the user, search BHX products, modify carts, checkout, submit/cancel orders, or handle payment.
 - BHX refresh cookie được backend nhận từ `Set-Cookie`, mã hóa trước khi lưu PostgreSQL và chỉ gửi lại từ backend tới BHX.
 - Access token chỉ cache trong bộ nhớ của một backend instance, với TTL ngắn hơn thời hạn BHX trả về.
 - Không để LLM hoặc Telegram nhận hay lưu thông tin xác thực BHX.
@@ -208,29 +211,60 @@ Agent chỉ chịu trách nhiệm:
 ```text
 Hiểu ngôn ngữ tự nhiên
 
-Hiểu ý định người dùng
+Gợi ý ba lựa chọn món cho mỗi bữa được yêu cầu
 
-Gợi ý món ăn
-
-Sinh shopping list
+Trả danh sách nguyên liệu riêng cho từng lựa chọn
 ```
 
-Ví dụ:
-
-Input
+System instruction yêu cầu agent:
 
 ```text
-Tối nay ăn lẩu bò
+Chỉ tạo lựa chọn món ăn và nguyên liệu.
+Luôn trả nội dung hướng tới người dùng bằng tiếng Việt tự nhiên.
+Ưu tiên món gia đình Việt Nam thường ngày, nguyên liệu quen thuộc và dễ tìm.
+Không tự chọn món thay user.
+Không gộp nguyên liệu giữa các lựa chọn.
+Không khẳng định đã tìm trong catalog, giá hoặc tồn kho BHX.
+Không gọi tool hoặc thực hiện hành động cart/checkout/order/payment.
+Trả JSON theo schema để backend kiểm tra.
 ```
 
-Output
+Sau khi user chọn tối đa một món cho mỗi slot (có thể bỏ qua slot), backend mới gộp nguyên liệu của các món đã chọn thành shopping list. User có thể kiểm tra và chọn item trước khi shopping workflow tìm sản phẩm BHX.
+
+## MVP Agent Flow
+
+### Flow 1 - Suggest meals and let the user choose
+
+```text
+User: Tối nay ăn gì? Gợi ý món dễ nấu cho 2 người.
+```
+
+↓
+
+```text
+Agent: đưa ra ba lựa chọn cho bữa tối, mỗi lựa chọn có mô tả và nguyên liệu riêng.
+Telegram: hiển thị nút chọn món; user có thể chọn một món hoặc yêu cầu gợi ý lại.
+```
+
+### Flow 2 - Build a shopping list from selected meals
+
+```text
+User: chọn món số 2
+```
+
+↓
 
 ```json
 {
-  "intent": "GENERATE_SHOPPING_LIST",
-  "dish": "lẩu bò"
+  "selectedMeals": ["dinner-2"],
+  "shoppingList": [
+    { "name": "Thịt gà", "quantity": 500, "unit": "g" },
+    { "name": "Khoai tây", "quantity": 2, "unit": "củ" }
+  ]
 }
 ```
+
+Backend chỉ tổng hợp nguyên liệu từ lựa chọn đã xác nhận; danh sách được gửi lại để user chọn item muốn mua trước khi tạo cart.
 
 ---
 
@@ -260,54 +294,6 @@ Không để AI tự gọi:
 Submit Order
 
 Cancel Order
-```
-
----
-
-# MVP Agent Flow
-
-## Flow 1 - Meal Suggestion
-
-User:
-
-```text
-Tối nay ăn gì?
-```
-
-↓
-
-Agent:
-
-```text
-Lẩu bò
-
-Canh chua cá
-
-Gà nướng rau củ
-```
-
----
-
-## Flow 2 - Shopping List
-
-User:
-
-```text
-Nấu lẩu bò
-```
-
-↓
-
-Agent:
-
-```text
-Shopping List
-
-- Thịt bò
-- Rau cải
-- Nấm
-- Đậu hũ
-- Mì
 ```
 
 ---

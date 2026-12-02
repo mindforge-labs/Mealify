@@ -2,6 +2,9 @@ export const BHX_COMMERCE_PORT = Symbol('BHX_COMMERCE_PORT');
 
 export interface BhxCallContext {
   telegramUserId: string;
+  accessToken?: string;
+  customerId?: string;
+  deviceId?: string;
 }
 
 export interface BhxCoordinates {

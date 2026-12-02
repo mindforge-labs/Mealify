@@ -202,6 +202,7 @@ test('BHX adapter surfaces response status without returning API payload data', 
       }),
       (error) => {
         assert.match(error.message, /HTTP 200, BHX code 200/);
+        assert.match(error.message, /\/auth\/aio\/sessions/);
         assert.doesNotMatch(error.message, /do-not-expose-this-payload/);
         return true;
       },

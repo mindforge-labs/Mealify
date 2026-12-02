@@ -91,7 +91,7 @@ Fast Development
 
 Strong AI Ecosystem
 
-Excellent OpenAI SDK Support
+Provider-agnostic AI API integration
 
 Good Module Structure
 
@@ -185,13 +185,13 @@ Contest Friendly
 ## Recommended
 
 ```text
-OpenAI GPT-5
+Google Gemini API
 ```
 
 Model:
 
 ```text
-GPT-5 Chat
+Configurable Gemini model (default: `gemini-3.8-flash`)
 ```
 
 Responsibilities:
@@ -675,7 +675,7 @@ ORM
     Prisma
 
 LLM
-    OpenAI GPT-5
+    Google Gemini API
 
 Messaging
     Telegram Bot
