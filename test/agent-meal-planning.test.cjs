@@ -208,7 +208,7 @@ test('meal planning rejects repeated options from the provider', async () => {
   );
 });
 
-test('Gemini provider uses its system instruction and structured options without tools', async () => {
+test('Gemini provider uses Google Search grounding and structured image sources', async () => {
   const provider = new GeminiMealPlannerProvider({
     get: (name) =>
       ({
@@ -228,9 +228,14 @@ test('Gemini provider uses its system instruction and structured options without
     const body = JSON.parse(options.body);
     assert.equal(body.generationConfig.responseMimeType, 'application/json');
     assert.ok(body.generationConfig.responseJsonSchema.properties.suggestions);
+    assert.ok(
+      body.generationConfig.responseJsonSchema.properties.suggestions.items
+        .properties.imageSourceUrl,
+    );
+    assert.deepEqual(body.tools, [{ google_search: {} }]);
     assert.match(
       body.systemInstruction.parts[0].text,
-      /Do not call tools or perform product search, cart, checkout/,
+      /Use the enabled Google Search grounding tool/,
     );
     assert.match(
       body.systemInstruction.parts[0].text,
@@ -244,7 +249,10 @@ test('Gemini provider uses its system instruction and structured options without
       body.contents[0].parts[0].text,
       /Yêu cầu và sở thích của người dùng: Dinner/,
     );
-    assert.equal(body.tools, undefined);
+    assert.match(
+      body.systemInstruction.parts[0].text,
+      /Never invent or guess URLs/,
+    );
     return new Response(
       JSON.stringify({
         candidates: [
@@ -258,6 +266,7 @@ test('Gemini provider uses its system instruction and structured options without
                         slot: 'dinner',
                         dishName: 'Canh cá',
                         description: 'Canh cá nấu thanh nhẹ',
+                        imageSourceUrl: 'https://example.com/canh-ca',
                         ingredients: [
                           { name: 'Cá', quantity: 100, unit: 'g' },
                         ],

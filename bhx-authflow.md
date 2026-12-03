@@ -164,6 +164,8 @@ CREATE TABLE bhx_account (
 
     refresh_token_ciphertext TEXT,
 
+    cart_id_ciphertext TEXT,
+
     identity_key TEXT,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -173,6 +175,10 @@ CREATE TABLE bhx_account (
 ```
 
 `refresh_token_ciphertext` là giá trị `kc_refresh_token` được mã hóa bằng AES-256-GCM ở backend. Dùng IV ngẫu nhiên cho mỗi lần mã hóa; khóa 32 byte phải được cung cấp qua secret của môi trường deploy, không lưu cùng database.
+
+Cookie `bhxcid` chứa cart ID của user. Backend mã hóa cookie này vào `cart_id_ciphertext` và truyền cart ID vào commerce workflow; không yêu cầu người dùng tự nhập cart ID. Cookie được lấy từ `Set-Cookie` của phản hồi xác thực/refresh nếu BHX trả về.
+
+Mỗi lần xác thực OTP thành công, BHX tạo cart ID mới và xóa các sản phẩm chưa checkout trong cart cũ. Sau OTP, backend xóa cart/location state cũ khỏi commerce context nhưng giữ nguyên context của đơn đã tạo hoặc đang thanh toán.
 
 ---
 
@@ -564,8 +570,14 @@ EMPTY
 ## Request Cookies
 
 ```http
+kc_device_id=<device-id>;
+kc_customer_id=<customer-id>;
 kc_refresh_token=<refresh-token>
 ```
+
+The verified browser request also sends matching `deviceid` and `customer-id` headers, plus `username` containing the BHX phone number. The backend loads these values from the linked account and sends only the three BHX session cookies; analytics cookies from the browser are not required.
+
+The refresh response may include `identityKey: null` and an empty `refreshToken` field. Neither is required to build the refreshed session; only a rotated `kc_refresh_token` from `Set-Cookie` replaces the stored refresh cookie.
 
 ---
 

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
+const { Logger } = require('@nestjs/common');
 const {
   BhxAuthService,
 } = require('../dist/modules/auth/bhx-auth.service');
@@ -105,7 +106,7 @@ test('BHX adapter reads only the refresh-cookie value from Set-Cookie', async ()
       'otp',
       'sessionId',
     ]);
-    return new Response(
+    const response = new Response(
       JSON.stringify({
         isSuccess: true,
         data: {
@@ -123,6 +124,8 @@ test('BHX adapter reads only the refresh-cookie value from Set-Cookie', async ()
         },
       },
     );
+    response.headers.append('set-cookie', 'bhxcid=cart-id-value; Path=/');
+    return response;
   };
 
   try {
@@ -132,9 +135,133 @@ test('BHX adapter reads only the refresh-cookie value from Set-Cookie', async ()
       deviceId: 'device-id',
     });
     assert.equal(result.refreshTokenCookie, 'refresh-value');
+    assert.equal(result.cartIdCookie, 'cart-id-value');
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('refresh adapter sends the three session cookies and matching identity headers', async () => {
+  const adapter = new BhxAuthHttpAdapter({
+    get: (name) =>
+      ({
+        BHX_X_API_KEY: 'test-api-key',
+        BHX_API_BASE_URL: 'https://api.bachhoaxanh.com',
+        BHX_AUTH_DEBUG: 'true',
+      })[name],
+  });
+  const originalFetch = global.fetch;
+  const originalLog = Logger.prototype.log;
+  const logs = [];
+  Logger.prototype.log = function (message) {
+    logs.push(String(message));
+  };
+  global.fetch = async (url, options) => {
+    assert.equal(
+      new URL(url).pathname,
+      '/gw/bhx-api-identity/api/v1/auth/aio/refresh-token',
+    );
+    assert.equal(options.method, 'POST');
+    assert.equal(options.body, undefined);
+    assert.equal(
+      options.headers.cookie,
+      'kc_device_id=device-123; kc_customer_id=customer-456; kc_refresh_token=refresh-cookie',
+    );
+    assert.equal(options.headers.deviceid, 'device-123');
+    assert.equal(options.headers['customer-id'], 'customer-456');
+    assert.equal(options.headers.username, '0900000000');
+    assert.equal(options.headers.referer, 'https://www.bachhoaxanh.com/');
+    assert.equal(options.headers.xapikey, 'test-api-key');
+    return new Response(
+      JSON.stringify({
+        code: 200,
+        isSuccess: true,
+        data: {
+          accessToken: 'new-access-token',
+          expiresIn: 300,
+          customerId: 'customer-456',
+          identityKey: null,
+          refreshToken: '',
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  try {
+    const result = await adapter.refreshAccessToken({
+      refreshTokenCookie: 'refresh-cookie',
+      customerId: 'customer-456',
+      deviceId: 'device-123',
+      phoneNumber: '0900000000',
+    });
+    assert.equal(result.customerId, 'customer-456');
+    assert.equal(result.accessToken, 'new-access-token');
+  } finally {
+    global.fetch = originalFetch;
+    Logger.prototype.log = originalLog;
+  }
+
+  const logText = logs.join('\n');
+  assert.match(logText, /curl\.exe --url/);
+  assert.match(logText, /kc_device_id=<REDACTED>/);
+  assert.match(logText, /kc_customer_id=<REDACTED>/);
+  assert.match(logText, /kc_refresh_token=<REDACTED>/);
+  assert.match(logText, /deviceid: <REDACTED>/);
+  assert.match(logText, /customer-id: <REDACTED>/);
+  assert.match(logText, /username: <REDACTED>/);
+  assert.match(logText, /xapikey: <REDACTED>/);
+  assert.doesNotMatch(logText, /device-123|customer-456|0900000000|refresh-cookie|test-api-key/);
+});
+
+test('BHX refresh rejection includes a sanitized server reason in logs and error', async () => {
+  const adapter = new BhxAuthHttpAdapter({
+    get: (name) =>
+      name === 'BHX_X_API_KEY'
+        ? 'test-api-key'
+        : 'https://api.bachhoaxanh.com',
+  });
+  const originalFetch = global.fetch;
+  const originalWarn = Logger.prototype.warn;
+  const logs = [];
+  Logger.prototype.warn = function (message) {
+    logs.push(String(message));
+  };
+  global.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 401,
+        isSuccess: false,
+        messageTitle: 'Refresh denied',
+        message:
+          'Invalid kc_refresh_token=secret-cookie for 0900000000; token eyJhbGci.eyJzdWIi.signature',
+        requestId: 'req-123',
+      }),
+      { status: 401, headers: { 'content-type': 'application/json' } },
+    );
+
+  try {
+    await assert.rejects(
+      adapter.refreshAccessToken({
+        refreshTokenCookie: 'secret-cookie',
+        customerId: 'customer-456',
+        deviceId: 'device-123',
+        phoneNumber: '0900000000',
+      }),
+      /Refresh denied/,
+    );
+  } finally {
+    global.fetch = originalFetch;
+    Logger.prototype.warn = originalWarn;
+  }
+
+  const logText = logs.join('\n');
+  assert.match(logText, /BHX code 401/);
+  assert.match(logText, /Refresh denied/);
+  assert.match(logText, /kc_refresh_token=\[REDACTED\]/);
+  assert.doesNotMatch(logText, /secret-cookie/);
+  assert.doesNotMatch(logText, /0900000000/);
+  assert.doesNotMatch(logText, /eyJhbGci/);
 });
 
 test('BHX phone preflight accepts boolean data and sends phone as a query parameter', async () => {
@@ -233,6 +360,7 @@ test('OTP login persists only encrypted refresh cookies and retains session data
       customerId: 'customer-123',
       identityKey: 'identity-key',
       refreshTokenCookie: 'plain-refresh-cookie',
+      cartIdCookie: 'cart-id-cookie-value',
     };
   };
 
@@ -261,12 +389,19 @@ test('OTP login persists only encrypted refresh cookies and retains session data
     credentialCrypto.decrypt(state.account.refreshTokenCiphertext),
     'plain-refresh-cookie',
   );
+  assert.notEqual(state.account.cartIdCiphertext, 'cart-id-cookie-value');
+  assert.equal(
+    credentialCrypto.decrypt(state.account.cartIdCiphertext),
+    'cart-id-cookie-value',
+  );
   assert.deepEqual(state.session.contextJson.mealPlan, { preserved: true });
   assert.equal(state.session.contextJson.auth, undefined);
-  assert.equal(
-    (await service.getAuthenticatedContext('123456')).accessToken,
-    'access-token',
-  );
+  assert.deepEqual(await service.getAuthenticatedContext('123456'), {
+    accessToken: 'access-token',
+    customerId: 'customer-123',
+    deviceId: createOtpRequest.deviceId,
+    cartId: 'cart-id-cookie-value',
+  });
 });
 
 test('OTP session is not created when phone preflight says the account is absent', async () => {
@@ -320,17 +455,22 @@ test('parallel access-token requests share a serialized refresh and persist rota
       customerId: 'customer-123',
       deviceId: 'stable-device-id',
       refreshTokenCiphertext: cryptoService.encrypt('old-refresh-cookie'),
+      cartIdCiphertext: cryptoService.encrypt('old-cart-id'),
       identityKey: 'identity-key',
     },
     refreshAccessToken: async (request) => {
       refreshCalls += 1;
       assert.equal(request.refreshTokenCookie, 'old-refresh-cookie');
+      assert.equal(request.customerId, 'customer-123');
+      assert.equal(request.deviceId, 'stable-device-id');
+      assert.equal(request.phoneNumber, '0900000000');
       await new Promise((resolve) => setTimeout(resolve, 20));
       return {
         accessToken: 'refreshed-access-token',
         expiresIn: 300,
         customerId: 'customer-123',
         refreshTokenCookie: 'rotated-refresh-cookie',
+        cartIdCookie: 'rotated-cart-id',
       };
     },
   });
@@ -344,11 +484,17 @@ test('parallel access-token requests share a serialized refresh and persist rota
   assert.equal(refreshCalls, 1);
   assert.ok(
     contexts.every(
-      (context) => context.accessToken === 'refreshed-access-token',
+      (context) =>
+        context.accessToken === 'refreshed-access-token' &&
+        context.cartId === 'rotated-cart-id',
     ),
   );
   assert.equal(
     credentialCrypto.decrypt(state.account.refreshTokenCiphertext),
     'rotated-refresh-cookie',
+  );
+  assert.equal(
+    credentialCrypto.decrypt(state.account.cartIdCiphertext),
+    'rotated-cart-id',
   );
 });

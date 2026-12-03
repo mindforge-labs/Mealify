@@ -27,11 +27,14 @@ export interface BhxAuthResult {
   customerId: string;
   identityKey?: string;
   refreshTokenCookie?: string;
+  cartIdCookie?: string;
 }
 
 export interface RefreshAccessTokenRequest {
   refreshTokenCookie: string;
   customerId: string;
+  deviceId: string;
+  phoneNumber: string;
 }
 
 export interface BhxAuthPort {

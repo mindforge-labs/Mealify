@@ -5,6 +5,8 @@ export interface BhxCallContext {
   accessToken?: string;
   customerId?: string;
   deviceId?: string;
+  phoneNumber?: string;
+  cartId?: string;
 }
 
 export interface BhxCoordinates {
@@ -172,7 +174,10 @@ export interface GetCartRequest {
 export interface ValidateCartRequest {
   provinceId: number;
   wardId: number;
+  districtId: number;
   storeId: number;
+  token: string;
+  us: string;
   data: {
     cartId: string;
     wardId: number;

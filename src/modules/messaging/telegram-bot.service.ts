@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   HttpException,
   Injectable,
@@ -7,10 +8,27 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MealPlanningService } from '../agent/meal-planning.service';
+import { MealSlot } from '../agent/meal-plan.contract';
 import { BhxAuthService } from '../auth/bhx-auth.service';
+import { CommerceWorkflowService } from '../commerce/commerce-workflow.service';
 
 const TELEGRAM_API_BASE_URL = 'https://api.telegram.org';
 const LONG_POLL_SECONDS = 20;
+const DEFAULT_MEAL_SERVINGS = 4;
+const VIETNAMESE_NUMBER_WORDS: Record<string, number> = {
+  một: 1,
+  hai: 2,
+  ba: 3,
+  bốn: 4,
+  tư: 4,
+  năm: 5,
+  sáu: 6,
+  bảy: 7,
+  tám: 8,
+  chín: 9,
+  mười: 10,
+};
 
 @Injectable()
 export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
@@ -24,6 +42,8 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly config: ConfigService,
     private readonly auth: BhxAuthService,
+    private readonly mealPlanning: MealPlanningService,
+    private readonly commerce: CommerceWorkflowService,
   ) {}
 
   onModuleInit(): void {
@@ -111,7 +131,11 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
         message['text'],
       );
       if (response) {
-        await this.sendMessage(chat['id'], response);
+        await this.sendMessage(
+          chat['id'],
+          response,
+          response.includes('Ảnh tham khảo (nguồn web): https://'),
+        );
       }
     } catch (error) {
       this.logger.error(
@@ -132,12 +156,57 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       return [
         'BHX meal-planning agent đã sẵn sàng.',
         '',
+        'Gợi ý món ăn:',
+        '/meal <yêu cầu>',
+        '',
         'Đăng nhập BHX:',
         '/login <số_điện_thoại>',
         '/verify <mã_OTP>',
         '/cancel',
         '/status',
+        '/profile',
+        '/location <address_id> <old_store_id>',
+        '/search <từ khóa>',
+        '/add <product_id> [số lượng]',
       ].join('\n');
+    }
+
+    if (command === '/meal') {
+      const requestText = args.join(' ').trim();
+      if (!requestText) {
+        throw new BadRequestException(
+          'Dùng: /meal <yêu cầu gợi ý món ăn>',
+        );
+      }
+
+      const { servings, assumed } = this.extractServings(requestText);
+      const result = await this.mealPlanning.suggestMeals(telegramUserId, {
+        requestText,
+        servings,
+        mealSlots: [MealSlot.DINNER],
+      });
+
+      return [
+        ...(assumed
+          ? [
+              'Mình chưa thấy số người, nên sẽ giả sử gia đình bạn có 4 người nhé.',
+              '',
+            ]
+          : []),
+        `Gợi ý bữa tối cho ${result.servings} người:`,
+        ...result.suggestions.map(
+          (suggestion, index) =>
+            `${index + 1}. ${suggestion.dishName} (${suggestion.optionId})\n` +
+            `${suggestion.description}\n` +
+            `Ảnh tham khảo (nguồn web): ${suggestion.imageSourceUrl ?? 'chưa tìm được nguồn phù hợp'}\n` +
+            `Nguyên liệu: ${suggestion.ingredients
+              .map(
+                (ingredient) =>
+                  `${ingredient.name} ${ingredient.quantity} ${ingredient.unit}`,
+              )
+              .join(', ')}`,
+        ),
+      ].join('\n\n');
     }
 
     if (command === '/login') {
@@ -159,7 +228,11 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
         telegramUserId,
         args[0],
       );
-      return `Đã liên kết tài khoản BHX ${result.phoneNumber} thành công.`;
+      await this.commerce.resetForNewBhxSession(telegramUserId);
+      return [
+        `Đã liên kết tài khoản BHX ${result.phoneNumber} thành công.`,
+        'BHX đã tạo cart mới khi đăng nhập OTP; các sản phẩm chưa checkout từ cart cũ không còn.',
+      ].join('\n');
     }
 
     if (command === '/cancel') {
@@ -172,13 +245,160 @@ export class TelegramBotService implements OnModuleInit, OnModuleDestroy {
       return `Tài khoản BHX đã liên kết (${context.customerId}).`;
     }
 
+    if (command === '/profile') {
+      const profile = await this.commerce.getProfile(telegramUserId);
+      const addresses = profile.addressReceiver;
+      return [
+        'Hồ sơ BHX:',
+        `Họ tên: ${profile.fullName}`,
+        `Số điện thoại: ${profile.phoneNumber}`,
+        'Địa chỉ nhận hàng:',
+        ...(addresses.length === 0
+          ? ['Chưa có địa chỉ đã lưu.']
+          : addresses.slice(0, 10).map((address, index) =>
+              `${index + 1}. ${address.address} (ID: ${address.addressId})\n` +
+              `   ${address.wardName ?? `Phường/xã ${address.wardId}`}, ` +
+              `${address.provinceName ?? `Tỉnh/thành ${address.provinceId}`}`,
+            )),
+        ...(addresses.length > 10
+          ? [`Còn ${addresses.length - 10} địa chỉ khác chưa hiển thị.`]
+          : []),
+      ].join('\n');
+    }
+
+    if (command === '/location') {
+      if (args.length !== 2) {
+        throw new BadRequestException(
+          'Dùng: /location <address_id> <old_store_id> (xem address_id bằng /profile)',
+        );
+      }
+      const result = await this.commerce.prepareDeliveryLocation(
+        telegramUserId,
+        {
+          existingAddressId: this.parsePositiveInteger(
+            args[0],
+            'address_id',
+          ),
+          oldStoreId: this.parsePositiveInteger(args[1], 'old_store_id'),
+        },
+      );
+      return [
+        `Đã thiết lập địa chỉ giao hàng: ${result.address.address}.`,
+        `Cửa hàng BHX: ${result.selectedStore.StoreName} (ID: ${result.selectedStore.StoreId}).`,
+        'Giờ có thể tìm sản phẩm bằng /search <từ khóa>.',
+      ].join('\n');
+    }
+
+    if (command === '/search') {
+      const keywords = args.join(' ').trim();
+      if (!keywords) {
+        throw new BadRequestException('Dùng: /search <từ khóa>');
+      }
+      const products = await this.commerce.searchProducts(
+        telegramUserId,
+        keywords,
+      );
+      if (products.length === 0) {
+        return `Không tìm thấy sản phẩm cho: ${keywords}`;
+      }
+      return [
+        `Kết quả tìm kiếm "${keywords}" (dùng /add <product_id> [số lượng]):`,
+        ...products.map(
+          (product, index) =>
+            `${index + 1}. ${product.name}\n` +
+            `   ID: ${product.productId} | ${product.price.toLocaleString('vi-VN')} đ`,
+        ),
+      ].join('\n');
+    }
+
+    if (command === '/add') {
+      if (args.length < 1 || args.length > 2) {
+        throw new BadRequestException(
+          'Dùng: /add <product_id> [số lượng]',
+        );
+      }
+      const productId = this.parsePositiveInteger(args[0], 'product_id');
+      const quantity =
+        args.length === 2
+          ? this.parsePositiveInteger(args[1], 'số lượng')
+          : 1;
+      const cart = await this.commerce.addToCart(
+        telegramUserId,
+        productId,
+        quantity,
+      );
+      const line = cart.Cart?.ListCartItemBuy?.find(
+        (item) => item.Id === productId,
+      );
+      if (!line) {
+        throw new BadGatewayException(
+          'BHX Add response did not include the requested product',
+        );
+      }
+      return `Đã thêm ${line.Name ?? `sản phẩm ${productId}`} vào giỏ. Số lượng hiện tại: ${line.QuantityInCart}.`;
+    }
+
     return 'Chưa hỗ trợ câu lệnh này. Gửi /help để xem hướng dẫn.';
   }
 
-  private async sendMessage(chatId: number, text: string): Promise<void> {
+  private parsePositiveInteger(value: string, name: string): number {
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new BadRequestException(`${name} phải là số nguyên dương`);
+    }
+    return parsed;
+  }
+
+  private extractServings(
+    requestText: string,
+  ): { servings: number; assumed: boolean } {
+    const numberPattern =
+      '(\\d+|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười)';
+    const peopleMatch = requestText.match(
+      new RegExp(
+        `(?:^|\\s)${numberPattern}\\s*người(?:\\s+ăn)?(?=$|[\\s,.!?;:])`,
+        'iu',
+      ),
+    );
+    const portionMatch = requestText.match(
+      new RegExp(
+        `(?:^|\\s)${numberPattern}\\s*(?:phần|suất)(?=$|[\\s,.!?;:])`,
+        'iu',
+      ),
+    );
+    const match = peopleMatch ?? portionMatch;
+    if (!match) {
+      return { servings: DEFAULT_MEAL_SERVINGS, assumed: true };
+    }
+
+    const count = match[1].toLocaleLowerCase('vi');
+    const servings = /^\d+$/.test(count)
+      ? Number(count)
+      : VIETNAMESE_NUMBER_WORDS[count];
+    if (!Number.isInteger(servings) || servings < 1 || servings > 10) {
+      throw new BadRequestException(
+        'Số người ăn phải từ 1 đến 10. Vui lòng nhập rõ, ví dụ "4 người".',
+      );
+    }
+    return { servings, assumed: false };
+  }
+
+  private async sendMessage(
+    chatId: number,
+    text: string,
+    showLargeLinkPreview = false,
+  ): Promise<void> {
     await this.telegramRequest('sendMessage', {
       chat_id: chatId,
       text,
+      ...(showLargeLinkPreview
+        ? {
+            link_preview_options: {
+              is_disabled: false,
+              prefer_large_media: true,
+            },
+          }
+        : {}),
     });
   }
 

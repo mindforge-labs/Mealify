@@ -62,23 +62,66 @@ xapikey: bhx-api-core-2022
 
 ---
 
-# Common Session Data
+# Account And Location Data
 
-Sau khi login thành công cần lưu:
+Thông tin tài khoản BHX gắn lâu dài với Telegram user:
 
 ```json
 {
-  "customerId": "1097069892",
+  "customerId": "...",
 
-  "deviceId": "3dcfc0ca-6c1f-4b5a-92a4-267fc77be239",
+  "deviceId": "...",
 
-  "provinceId": 1020,
-
-  "wardId": 101463,
-
-  "storeId": 14493
+  "preferredAddressId": null
 }
 ```
+
+`preferredAddressId` là lựa chọn mặc định tùy chọn, tham chiếu một địa chỉ BHX đã lưu. Không lưu `storeId` mặc định ở đây vì cửa hàng phụ thuộc địa chỉ và cart/location hiện tại.
+
+## Location Catalog (Observed)
+
+### URL
+
+```http
+GET /gw/LocationV3/GetFull
+```
+
+### Response Shape
+
+```ts
+{
+  code: number;
+  data: {
+    provinces: Array<{
+      id: number;
+      name: string;
+      mergedProvinceNameList?: string;
+      wards: Array<{
+        id: number;
+        name: string;
+        mergedWardNameList?: string;
+        storeInfos: Array<{
+          id: number;
+          isStoreVirtual: boolean;
+        }>;
+      }>;
+    }>;
+    version: string;
+    storesOff: number[];
+  };
+}
+```
+
+### Mapping And Use
+
+- `provinces[].id` → `provinceId`.
+- `provinces[].wards[].id` → `wardId`.
+- `wards[].storeInfos[].id` → a store associated with that ward; treat as candidate data, not proof that it is the nearest or currently recommended store.
+- `mergedProvinceNameList` and `mergedWardNameList` can support name/alias matching in chat. Display the canonical `name` and ask the user to confirm ambiguous matches.
+- For an address with coordinates, continue calling `GetRecommandStores` to obtain store names and distances, then bind the selected store with `SetCartByLocation`.
+- This endpoint returns a region catalog. It does not geocode a street address or create a profile address. The response was observed in the browser; backend adapter integration and live validation are pending.
+
+The catalog is shared data, not per-user state. Fetch/cache it at the application layer (using the response `version` if validated); do not duplicate the full province/ward tree into every user's account row.
 
 ---
 
@@ -282,6 +325,10 @@ POST
     "wardId": 101463
   },
 
+  "districtId": 10020,
+
+  "isNewModel": true,
+
   "provinceId": 1020,
 
   "storeId": 14493,
@@ -297,6 +344,14 @@ POST
 Trả về Checkout Context mới.
 
 ---
+
+---
+
+### Observed Field Notes
+
+The latest browser capture includes top-level `districtId` and `isNewModel: true`, in addition to the fields above. The current TypeScript request contract does not yet model these two fields; reconcile them with a sanitized live request/response before changing the adapter.
+
+`OldStore` represents the cart's previous/current store context in the captured request. Do not assume it is always the newly recommended `storeId`; the source should be confirmed from the active location cookies or cart context. The chat UX should not ask users to type this internal ID.
 
 ---
 
@@ -560,21 +615,40 @@ POST
 
 ```json
 {
-  "CartId": "...",
-
-  "Cart": {
-    "ListCartItemBuy": [
+  "HttpCode": 200,
+  "ResultCode": 0,
+  "Message": "Lấy data thành công",
+  "Value": {
+    "CartId": "...",
+    "Cart": [
       {
-        "GuildId": "...",
-
-        "Id": 228775,
-
-        "QuantityInCart": 2
+        "Title": "Đơn có sẵn, giao ngay",
+        "ListCartItemBuy": [
+          {
+            "GuildId": "...",
+            "Id": 228775,
+            "Name": "Thịt heo xay C.P túi 100g",
+            "Price": 14000,
+            "QuantityInCart": 1
+          }
+        ]
       }
     ]
   }
 }
 ```
+
+---
+
+### Observation
+
+The captured Add request already contains a non-empty `cartId`, and the response
+returns the same ID. The user confirmed that this value comes from the user's
+`bhxcid` cookie. Add uses the cookie value; it is not the cart bootstrap
+operation. The server-side auth response still needs live verification to
+confirm it returns `Set-Cookie: bhxcid=...`.
+
+The adapter normalizes `Value.Cart[]` into the internal cart-line collection.
 
 ---
 
@@ -749,7 +823,13 @@ POST
 
   "wardId": 101463,
 
+  "districtId": 0,
+
   "storeId": 14493,
+
+  "token": "",
+
+  "us": "customer phone number",
 
   "data": {
 
@@ -766,11 +846,14 @@ POST
 
 ```json
 {
-  "MessageValidate": "",
-
-  "MessageBill": "",
-
-  "isBillPromotion": false
+  "HttpCode": 200,
+  "ResultCode": 0,
+  "Message": "Validate thành công",
+  "Value": {
+    "MessageValidate": "",
+    "MessageBill": "",
+    "isBillPromotion": false
+  }
 }
 ```
 
@@ -1270,50 +1353,57 @@ Cancel Order (optional)
 
 ---
 
-# Required Persisted State
+# Persistence Contract
 
-## User Session
+There is no standalone `User` model today. `BhxAccount` is keyed by
+`telegramUserId`; `ConversationSession.contextJson` is JSONB and holds the
+commerce workflow context.
 
-```json
-{
-  "customerId": "...",
+## Stable Account Preference
 
-  "deviceId": "...",
-
-  "refreshTokenCiphertext": "...",
-
-  "provinceId": 1020,
-
-  "wardId": 101463,
-
-  "storeId": 14493
-}
-```
-
-`refreshTokenCiphertext` là giá trị refresh cookie được mã hóa khi lưu trong PostgreSQL. Backend giải mã trong bộ nhớ để gửi cookie tới BHX; không gửi giá trị này cho Telegram hoặc LLM.
-
----
-
-## Address Context
+Proposed optional preference:
 
 ```json
 {
-  "addressId": 112385839,
-
-  "address":
-      "51 Nguyễn Minh Châu",
-
-  "provinceId": 1020,
-
-  "wardId": 101463,
-
-  "lat": 16.018602,
-
-  "lng": 108.255500
+  "preferredAddressId": null
 }
 ```
 
----
+Persist `preferredAddressId` on `BhxAccount` only after the user selects a
+saved BHX address. If this preference must survive sessions, add a nullable
+column and migration. On use, re-fetch the address from BHX profile rather than
+treating cached province/ward values as authoritative; the address can be
+changed or deleted on BHX.
+
+## Cart-Bound Location Context
+
+Keep the resolved location with the active commerce workflow in
+`ConversationSession.contextJson.commerce`:
+
+```json
+{
+  "workflowState": "LOCATION_READY",
+  "address": {
+    "addressId": 0,
+    "provinceId": 0,
+    "districtId": 0,
+    "wardId": 0,
+    "lat": 0,
+    "lng": 0
+  },
+  "storeId": 0
+}
+```
+
+The numeric values above are placeholders. `provinceId`, `wardId`, coordinates,
+and `storeId` are the resolved context for Search/Add and should be refreshed
+when the selected address or cart changes. The catalog returned by
+`LocationV3/GetFull` is shared reference data; do not store its full response
+per user. After OTP creates a new `bhxcid`, re-bind the preferred address to the
+new cart before Search.
+
+`cartIdCiphertext` remains encrypted on `BhxAccount`; do not store auth tokens
+or cookies in Telegram messages or LLM context.
 
 ## Cart Context
 
@@ -1371,25 +1461,15 @@ Cancel Order (optional)
 
 # Reverse Engineering Status
 
-| Domain | Status |
+| Domain | Evidence / implementation status |
 | ---------- | ---------- |
-| Login | ✅ |
-| Refresh Token | ✅ |
-| Product Search | ✅ |
-| Address Creation | ✅ |
-| Address Geocoding | ✅ |
-| Recommended Store | ✅ |
-| Set Cart Location | ✅ |
-| Cart CRUD | ✅ |
-| View Cart | ✅ |
-| Validate Cart | ✅ |
-| Delivery Method | ✅ |
-| Delivery Slot Discovery | ✅ |
-| Submit Order | ✅ |
-| Payment QR | ✅ |
-| Payment Status | ✅ |
-| Cancel Order | ✅ |
+| Login and refresh | Live-tested through the server/Telegram flow |
+| Full profile and saved addresses | Live-tested; profile response contains address and region IDs |
+| `LocationV3/GetFull` | Browser request/response observed; backend adapter not implemented |
+| Recommended store and Set Cart Location | Adapter and mock tests exist; live response/request validation pending |
+| Product Search, Add, Validate | Adapter and mock tests exist; live commerce validation pending |
+| Address creation and geocoding | Contract notes exist; HTTP implementation and live verification pending |
+| Cart CRUD/view, delivery, submit, payment, cancellation | Not yet end-to-end verified; implementation status is tracked in `project-tracking.md` |
 
-Mức độ hoàn thiện hiện tại: **95-98% cho MVP và đủ để triển khai flow mua hàng BHX end-to-end bằng AI Agent/Chatbot.**
-
-Các giá trị trên đủ để thực hiện toàn bộ flow đặt hàng, thanh toán và huỷ đơn trong MVP.
+This contract is a record of observed request shapes and implementation
+assumptions, not a claim that the full BHX checkout flow is live-ready.

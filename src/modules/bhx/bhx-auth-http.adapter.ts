@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -33,6 +34,8 @@ interface BhxResponse {
 
 @Injectable()
 export class BhxAuthHttpAdapter implements BhxAuthPort {
+  private readonly logger = new Logger(BhxAuthHttpAdapter.name);
+
   constructor(private readonly config: ConfigService) {}
 
   async checkPhoneExists(
@@ -92,7 +95,7 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
       request,
       { deviceId: request.deviceId },
     );
-    return this.authResult(response, true);
+    return this.authResult(response, true, VERIFY_OTP_PATH);
   }
 
   async refreshAccessToken(
@@ -102,9 +105,14 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
       'POST',
       REFRESH_TOKEN_PATH,
       undefined,
-      { refreshTokenCookie: request.refreshTokenCookie },
+      {
+        customerId: request.customerId,
+        deviceId: request.deviceId,
+        phoneNumber: request.phoneNumber,
+        refreshTokenCookie: request.refreshTokenCookie,
+      },
     );
-    const result = this.authResult(response, false);
+    const result = this.authResult(response, false, REFRESH_TOKEN_PATH);
     if (result.customerId !== request.customerId) {
       throw new UnauthorizedException(
         'BHX refresh returned a different customer account',
@@ -120,6 +128,8 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
     options: {
       deviceId?: string;
       refreshTokenCookie?: string;
+      customerId?: string;
+      phoneNumber?: string;
       query?: Record<string, string>;
     } = {},
   ): Promise<BhxResponse> {
@@ -174,7 +184,19 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
       headers.deviceid = options.deviceId;
     }
     if (options.refreshTokenCookie !== undefined) {
-      headers.cookie = `kc_refresh_token=${options.refreshTokenCookie}`;
+      headers.cookie = [
+        `kc_device_id=${options.deviceId}`,
+        `kc_customer_id=${options.customerId}`,
+        `kc_refresh_token=${options.refreshTokenCookie}`,
+      ].join('; ');
+      headers['customer-id'] = options.customerId ?? '';
+      headers.username = options.phoneNumber ?? '';
+      headers.referer = 'https://www.bachhoaxanh.com/';
+      delete headers['referer-url'];
+    }
+
+    if (path === REFRESH_TOKEN_PATH) {
+      this.logRefreshCurl(url, headers);
     }
 
     let response: Response;
@@ -184,7 +206,10 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `BHX authentication request failed before receiving a response at ${path} (${error instanceof Error ? error.constructor.name : 'unknown error'})`,
+      );
       throw new BadGatewayException(
         'Unable to reach the BHX authentication API',
       );
@@ -194,6 +219,9 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
     try {
       payload = await response.json();
     } catch {
+      this.logger.warn(
+        `BHX authentication API returned invalid JSON at ${path} (HTTP ${response.status})`,
+      );
       throw new BadGatewayException(
         'BHX authentication API returned invalid JSON',
       );
@@ -211,6 +239,32 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
       payload['isSuccess'] !== true ||
       payload['data'] === undefined
     ) {
+      const includeDiagnosticMessage = path === REFRESH_TOKEN_PATH;
+      const messageTitle = includeDiagnosticMessage
+        ? this.diagnosticText(
+            this.isRecord(payload) ? payload['messageTitle'] : undefined,
+          )
+        : undefined;
+      const message = includeDiagnosticMessage
+        ? this.diagnosticText(
+            this.isRecord(payload) ? payload['message'] : undefined,
+          )
+        : undefined;
+      const requestId = this.diagnosticText(
+        this.isRecord(payload) ? payload['requestId'] : undefined,
+      );
+      const details = [
+        `HTTP ${response.status}`,
+        responseCode === undefined ? undefined : `BHX code ${responseCode}`,
+        messageTitle ? `title="${messageTitle}"` : undefined,
+        message ? `message="${message}"` : undefined,
+        requestId ? `requestId=${requestId}` : undefined,
+      ]
+        .filter((value): value is string => value !== undefined)
+        .join(', ');
+      this.logger.warn(
+        `BHX authentication API rejected ${method} ${path}: ${details}`,
+      );
       if (response.status === 429 || responseCode === 429) {
         throw new HttpException(
           'BHX is rate-limiting authentication requests',
@@ -222,12 +276,22 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
         responseCode === 400 ||
         responseCode === 401
       ) {
+        if (!includeDiagnosticMessage) {
+          throw new UnauthorizedException(
+            `BHX rejected the authentication request at ${path} (code ${responseCode ?? response.status})`,
+          );
+        }
         throw new UnauthorizedException(
-          `BHX rejected the authentication request at ${path} (code ${responseCode ?? response.status})`,
+          `BHX rejected the authentication request at ${path} (${details})`,
+        );
+      }
+      if (!includeDiagnosticMessage) {
+        throw new BadGatewayException(
+          `BHX authentication API rejected the request at ${path} (HTTP ${response.status}${responseCode === undefined ? '' : `, BHX code ${responseCode}`})`,
         );
       }
       throw new BadGatewayException(
-        `BHX authentication API rejected the request at ${path} (HTTP ${response.status}${responseCode === undefined ? '' : `, BHX code ${responseCode}`})`,
+        `BHX authentication API rejected the request at ${path} (${details})`,
       );
     }
 
@@ -240,8 +304,10 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
   private authResult(
     response: BhxResponse,
     requireIdentityKey: boolean,
+    path: string,
   ): BhxAuthResult {
     if (!this.isRecord(response.data)) {
+      this.logInvalidResponseShape(path, response.data);
       throw new BadGatewayException(
         'BHX authentication response has an invalid shape',
       );
@@ -261,8 +327,12 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
       customerId.length === 0 ||
       (requireIdentityKey &&
         (typeof identityKey !== 'string' || identityKey.length === 0)) ||
-      (identityKey !== undefined && typeof identityKey !== 'string')
+      (!requireIdentityKey &&
+        identityKey !== undefined &&
+        identityKey !== null &&
+        typeof identityKey !== 'string')
     ) {
+      this.logInvalidResponseShape(path, data);
       throw new BadGatewayException(
         'BHX authentication response has an invalid shape',
       );
@@ -277,6 +347,7 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
         response.setCookies,
         'kc_refresh_token',
       ),
+      cartIdCookie: this.readCookie(response.setCookies, 'bhxcid'),
     };
   }
 
@@ -300,5 +371,79 @@ export class BhxAuthHttpAdapter implements BhxAuthPort {
 
   private isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }
+
+  private diagnosticText(value: unknown): string | undefined {
+    if (typeof value !== 'string' || value.length === 0) {
+      return undefined;
+    }
+
+    return value
+      .replace(
+        /\b(kc_refresh_token|kc_device_id|kc_customer_id|xapikey|authorization)\s*[:=]\s*[^;\s,]+/gi,
+        '$1=[REDACTED]',
+      )
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[JWT REDACTED]')
+      .replace(/\b\d{8,}\b/g, '[NUMBER REDACTED]')
+      .slice(0, 300);
+  }
+
+  private logInvalidResponseShape(path: string, value: unknown): void {
+    const shape = this.isRecord(value)
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, fieldValue]) => [
+            key,
+            fieldValue === null
+              ? 'null'
+              : Array.isArray(fieldValue)
+                ? 'array'
+                : typeof fieldValue,
+          ]),
+        )
+      : Array.isArray(value)
+        ? 'array'
+        : value === null
+          ? 'null'
+          : typeof value;
+
+    this.logger.warn(
+      `BHX authentication response shape mismatch at ${path}: ${JSON.stringify(shape)}`,
+    );
+  }
+
+  private logRefreshCurl(
+    url: URL,
+    headers: Record<string, string>,
+  ): void {
+    if (this.config.get<string>('BHX_AUTH_DEBUG')?.trim() !== 'true') {
+      return;
+    }
+
+    const sensitiveHeaders = new Set([
+      'customer-id',
+      'deviceid',
+      'username',
+      'xapikey',
+    ]);
+    const lines = [
+      `curl.exe --url ${JSON.stringify(url.toString())} -X POST`,
+      ...Object.entries(headers).map(([name, value]) => {
+        const safeValue =
+          name === 'cookie'
+            ? value
+                .split(';')
+                .map((cookie) => `${cookie.split('=', 1)[0].trim()}=<REDACTED>`)
+                .join('; ')
+            : sensitiveHeaders.has(name.toLowerCase())
+              ? '<REDACTED>'
+              : value;
+        return `  -H ${JSON.stringify(`${name}: ${safeValue}`)}`;
+      }),
+      '  -H "content-length: 0"',
+    ];
+
+    this.logger.log(
+      `BHX refresh request template (sensitive values redacted):\n${lines.join(' `\n')}`,
+    );
   }
 }

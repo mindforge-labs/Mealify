@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -86,6 +87,10 @@ export class PlannedMealDto {
   @ValidateNested({ each: true })
   @Type(() => MealIngredientDto)
   ingredients!: MealIngredientDto[];
+
+  @IsOptional()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  imageSourceUrl?: string;
 }
 
 export class MealSuggestionDraftDto {

@@ -13,6 +13,7 @@ model BhxAccount {
   customerId             String?  @map("customer_id") @db.VarChar(50)
   deviceId               String?  @map("device_id") @db.VarChar(100)
   refreshTokenCiphertext String?  @map("refresh_token_ciphertext") @db.Text
+  cartIdCiphertext       String?  @map("cart_id_ciphertext") @db.Text
   identityKey            String?  @map("identity_key") @db.Text
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)

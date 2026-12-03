@@ -31,6 +31,7 @@ interface AccessTokenCacheEntry {
   accessToken: string;
   customerId: string;
   deviceId: string;
+  cartId?: string;
   expiresAt: number;
 }
 
@@ -38,6 +39,7 @@ export interface AuthenticatedBhxContext {
   accessToken: string;
   customerId: string;
   deviceId: string;
+  cartId?: string;
 }
 
 @Injectable()
@@ -142,6 +144,9 @@ export class BhxAuthService implements OnModuleDestroy {
       const encryptedCookie = this.credentialCrypto.encrypt(
         result.refreshTokenCookie,
       );
+      const encryptedCartId = result.cartIdCookie
+        ? this.credentialCrypto.encrypt(result.cartIdCookie)
+        : undefined;
       const account = await this.prisma.bhxAccount.upsert({
         where: { telegramUserId },
         create: {
@@ -151,6 +156,7 @@ export class BhxAuthService implements OnModuleDestroy {
           deviceId: pending.deviceId,
           refreshTokenCiphertext: encryptedCookie,
           identityKey: result.identityKey,
+          ...(encryptedCartId ? { cartIdCiphertext: encryptedCartId } : {}),
         },
         update: {
           phoneNumber: pending.phoneNumber,
@@ -158,6 +164,7 @@ export class BhxAuthService implements OnModuleDestroy {
           deviceId: pending.deviceId,
           refreshTokenCiphertext: encryptedCookie,
           identityKey: result.identityKey,
+          ...(encryptedCartId ? { cartIdCiphertext: encryptedCartId } : {}),
         },
       });
       await this.saveSession(
@@ -165,7 +172,14 @@ export class BhxAuthService implements OnModuleDestroy {
         session,
         this.withoutPendingOtp(session.rootContext),
       );
-      this.cacheToken(telegramUserId, result.accessToken, account, result.expiresIn);
+      this.cacheToken(
+        telegramUserId,
+        result.accessToken,
+        account,
+        result.expiresIn,
+        result.cartIdCookie ??
+          this.decryptOptionalCartId(account.cartIdCiphertext),
+      );
       return {
         customerId: result.customerId,
         phoneNumber: pending.phoneNumber,
@@ -194,10 +208,11 @@ export class BhxAuthService implements OnModuleDestroy {
       if (
         !account?.customerId ||
         !account.deviceId ||
+        !account.phoneNumber ||
         !account.refreshTokenCiphertext
       ) {
         throw new UnauthorizedException(
-          'Link and authenticate a BHX account before using commerce',
+          'BHX account is missing login credentials; link and authenticate it again',
         );
       }
 
@@ -207,6 +222,8 @@ export class BhxAuthService implements OnModuleDestroy {
       const result = await this.bhx.refreshAccessToken({
         refreshTokenCookie,
         customerId: account.customerId,
+        deviceId: account.deviceId,
+        phoneNumber: account.phoneNumber,
       });
       if (result.customerId !== account.customerId) {
         throw new UnauthorizedException(
@@ -214,21 +231,43 @@ export class BhxAuthService implements OnModuleDestroy {
         );
       }
 
-      if (result.refreshTokenCookie) {
+      if (result.refreshTokenCookie || result.cartIdCookie) {
+        const data = {
+          ...(result.refreshTokenCookie
+            ? {
+                refreshTokenCiphertext: this.credentialCrypto.encrypt(
+                  result.refreshTokenCookie,
+                ),
+              }
+            : {}),
+          ...(result.cartIdCookie
+            ? {
+                cartIdCiphertext: this.credentialCrypto.encrypt(
+                  result.cartIdCookie,
+                ),
+              }
+            : {}),
+        };
         await this.prisma.bhxAccount.update({
           where: { telegramUserId },
-          data: {
-            refreshTokenCiphertext: this.credentialCrypto.encrypt(
-              result.refreshTokenCookie,
-            ),
-          },
+          data,
         });
       }
-      this.cacheToken(telegramUserId, result.accessToken, account, result.expiresIn);
+      this.cacheToken(
+        telegramUserId,
+        result.accessToken,
+        account,
+        result.expiresIn,
+        result.cartIdCookie ??
+          this.decryptOptionalCartId(account.cartIdCiphertext),
+      );
       return {
         accessToken: result.accessToken,
         customerId: account.customerId,
         deviceId: account.deviceId,
+        ...(result.cartIdCookie
+          ? { cartId: result.cartIdCookie }
+          : this.optionalCartId(account.cartIdCiphertext)),
       };
     });
   }
@@ -261,6 +300,7 @@ export class BhxAuthService implements OnModuleDestroy {
       accessToken: entry.accessToken,
       customerId: entry.customerId,
       deviceId: entry.deviceId,
+      ...(entry.cartId ? { cartId: entry.cartId } : {}),
     };
   }
 
@@ -269,6 +309,7 @@ export class BhxAuthService implements OnModuleDestroy {
     accessToken: string,
     account: { customerId: string | null; deviceId: string | null },
     expiresIn: number,
+    cartId?: string,
   ): void {
     if (
       !account.customerId ||
@@ -284,10 +325,27 @@ export class BhxAuthService implements OnModuleDestroy {
       accessToken,
       customerId: account.customerId,
       deviceId: account.deviceId,
+      ...(cartId ? { cartId } : {}),
       expiresAt:
         Date.now() +
         Math.min(expiresIn, MAX_ACCESS_TOKEN_TTL_SECONDS) * 1000,
     });
+  }
+
+  private decryptOptionalCartId(
+    ciphertext: string | null | undefined,
+  ): string | undefined {
+    if (!ciphertext) {
+      return undefined;
+    }
+    return this.credentialCrypto.decrypt(ciphertext);
+  }
+
+  private optionalCartId(
+    ciphertext: string | null | undefined,
+  ): { cartId?: string } {
+    const cartId = this.decryptOptionalCartId(ciphertext);
+    return cartId ? { cartId } : {};
   }
 
   private async loadSession(

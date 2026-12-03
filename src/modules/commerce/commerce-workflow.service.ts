@@ -62,7 +62,6 @@ interface ConfirmationReference {
 }
 
 export interface PrepareDeliveryLocationInput {
-  cartId: string;
   oldStoreId: number;
   existingAddressId?: number;
   address?: string;
@@ -82,6 +81,27 @@ export class CommerceWorkflowService {
     private readonly bhx: BhxCommercePort,
   ) {}
 
+  async resetForNewBhxSession(telegramUserId: string): Promise<void> {
+    await this.withUserLock(telegramUserId, async () => {
+      const session = await this.loadSession(telegramUserId);
+      const currentState = this.currentState(session.commerce);
+      if (
+        [
+          CommerceState.ORDER_CREATED,
+          CommerceState.PAYMENT_PENDING,
+          CommerceState.COMPLETED,
+          CommerceState.CANCELLED,
+        ].includes(currentState)
+      ) {
+        return;
+      }
+
+      await this.saveSession(telegramUserId, session, {
+        workflowState: CommerceState.NOT_STARTED,
+      });
+    });
+  }
+
   async getProfile(telegramUserId: string) {
     await this.requireBhxAccount(telegramUserId);
     const authContext =
@@ -97,8 +117,7 @@ export class CommerceWorkflowService {
     input: PrepareDeliveryLocationInput,
   ) {
     return this.withUserLock(telegramUserId, async () => {
-      await this.requireBhxAccount(telegramUserId);
-      this.requireNonEmptyString(input.cartId, 'cartId');
+      const account = await this.requireBhxAccount(telegramUserId);
       this.requirePositiveInteger(input.oldStoreId, 'oldStoreId');
 
       const session = await this.loadSession(telegramUserId);
@@ -113,35 +132,43 @@ export class CommerceWorkflowService {
         );
       }
 
-      const profile = await this.bhx.getFullProfile(
-        {
-          ...this.callContext(telegramUserId),
-          ...(await this.auth.getAuthenticatedContext(telegramUserId)),
-        },
-      );
+      const authContext =
+        await this.auth.getAuthenticatedContext(telegramUserId);
+      const cartId = authContext.cartId;
+      if (!cartId) {
+        throw new ConflictException(
+          'BHX bhxcid cart cookie is unavailable; confirm it is returned during authentication',
+        );
+      }
+      const bhxContext: BhxCallContext = {
+        ...this.callContext(telegramUserId),
+        ...authContext,
+        ...(account.phoneNumber ? { phoneNumber: account.phoneNumber } : {}),
+      };
+      const profile = await this.bhx.getFullProfile(bhxContext);
       const address = input.existingAddressId !== undefined
         ? this.findProfileAddress(profile.addressReceiver, input.existingAddressId)
-        : await this.createAddressFromInput(telegramUserId, input);
+        : await this.createAddressFromInput(input, bhxContext);
       const coordinates = {
         lat: this.toCoordinate(address.lat, 'address.lat'),
         lng: this.toCoordinate(address.lng, 'address.lng'),
       };
 
       const stores = await this.bhx.getRecommendedStores(
-        this.callContext(telegramUserId),
+        bhxContext,
         {
           ...coordinates,
-          cartId: input.cartId,
+          cartId,
           provinceId: address.provinceId,
           wardId: address.wardId,
         },
       );
       const selectedStore = this.nearestStore(stores);
       const cartSnapshot = await this.bhx.setCartByLocation(
-        this.callContext(telegramUserId),
+        bhxContext,
         {
           data: {
-            cartId: input.cartId,
+            cartId,
             OldStore: input.oldStoreId,
             lat: coordinates.lat,
             long: coordinates.lng,
@@ -165,7 +192,7 @@ export class CommerceWorkflowService {
         provinceId: address.provinceId,
         districtId: address.districtId ?? input.districtId ?? 0,
         wardId: address.wardId,
-        cartId: cartSnapshot.CartId ?? input.cartId,
+        cartId: cartSnapshot.CartId ?? cartId,
         oldStoreId: selectedStore.StoreId,
         storeId: selectedStore.StoreId,
         profileName: profile.fullName,
@@ -211,7 +238,10 @@ export class CommerceWorkflowService {
         userId: customerId,
       };
       const products = await this.bhx.searchProducts(
-        this.callContext(telegramUserId),
+        await this.authenticatedCallContext(
+          telegramUserId,
+          account.phoneNumber,
+        ),
         request,
       );
       await this.saveSession(telegramUserId, session, {
@@ -228,7 +258,7 @@ export class CommerceWorkflowService {
     quantity: number,
   ): Promise<BhxCartSnapshot> {
     return this.withUserLock(telegramUserId, async () => {
-      await this.requireBhxAccount(telegramUserId);
+      const account = await this.requireBhxAccount(telegramUserId);
       this.requirePositiveInteger(productId, 'productId');
       this.requirePositiveInteger(quantity, 'quantity');
 
@@ -250,7 +280,10 @@ export class CommerceWorkflowService {
         listPromotion: [],
       };
       const response = await this.bhx.addToCart(
-        this.callContext(telegramUserId),
+        await this.authenticatedCallContext(
+          telegramUserId,
+          account.phoneNumber,
+        ),
         request,
       );
       const cartLine = response.Cart?.ListCartItemBuy?.find(
@@ -412,13 +445,16 @@ export class CommerceWorkflowService {
 
   async validateCart(telegramUserId: string) {
     return this.withUserLock(telegramUserId, async () => {
-      await this.requireBhxAccount(telegramUserId);
+      const account = await this.requireBhxAccount(telegramUserId);
       const session = await this.loadSession(telegramUserId);
       const currentState = this.currentState(session.commerce);
       this.assertCartExists(session.commerce);
+      const phoneNumber =
+        account.phoneNumber ??
+        this.requireString(session.commerce, 'profilePhone');
       const response = await this.bhx.validateCart(
-        this.callContext(telegramUserId),
-        this.validationRequest(session.commerce),
+        await this.authenticatedCallContext(telegramUserId, phoneNumber),
+        this.validationRequest(session.commerce, phoneNumber),
       );
       if (typeof response.MessageValidate !== 'string') {
         throw new BadGatewayException(
@@ -822,16 +858,16 @@ export class CommerceWorkflowService {
   }
 
   private async createAddressFromInput(
-    telegramUserId: string,
     input: PrepareDeliveryLocationInput,
+    context: BhxCallContext,
   ): Promise<BhxAddress> {
     const addressInput = this.newAddressInput(input);
     const coordinates = await this.bhx.getLatLngByAddress(
-      this.callContext(telegramUserId),
+      context,
       addressInput,
     );
     const response = await this.bhx.createDeliveryAddress(
-      this.callContext(telegramUserId),
+      context,
       {
         ...addressInput,
         districtId: input.districtId ?? 0,
@@ -1022,6 +1058,15 @@ export class CommerceWorkflowService {
   }
 
   private assertLocationReady(context: CommerceContext): void {
+    const state = this.currentState(context);
+    if (
+      state === CommerceState.NOT_STARTED ||
+      state === CommerceState.CANCELLED
+    ) {
+      throw new ConflictException(
+        'Chưa thiết lập địa chỉ/cửa hàng cho cart BHX hiện tại. Dùng /profile rồi /location <address_id> <old_store_id>; cần chạy lại sau mỗi /verify.',
+      );
+    }
     this.assertState(context, [
       CommerceState.LOCATION_READY,
       CommerceState.CART_READY,
@@ -1178,12 +1223,15 @@ export class CommerceWorkflowService {
     };
   }
 
-  private validationRequest(context: CommerceContext) {
+  private validationRequest(context: CommerceContext, phoneNumber: string) {
     const wardId = this.requireNumber(context, 'wardId');
     return {
       provinceId: this.requireNumber(context, 'provinceId'),
       wardId,
+      districtId: this.readOptionalNumber(context, 'districtId') ?? 0,
       storeId: this.requireNumber(context, 'storeId'),
+      token: '',
+      us: phoneNumber,
       data: {
         cartId: this.requireString(context, 'cartId'),
         wardId,
@@ -1376,6 +1424,22 @@ export class CommerceWorkflowService {
 
   private callContext(telegramUserId: string): BhxCallContext {
     return { telegramUserId };
+  }
+
+  private async authenticatedCallContext(
+    telegramUserId: string,
+    phoneNumber: string | null,
+  ): Promise<BhxCallContext> {
+    if (!phoneNumber) {
+      throw new ConflictException(
+        'BHX phone number is required for commerce requests',
+      );
+    }
+    return {
+      ...this.callContext(telegramUserId),
+      ...(await this.auth.getAuthenticatedContext(telegramUserId)),
+      phoneNumber,
+    };
   }
 
   private async withUserLock<T>(
