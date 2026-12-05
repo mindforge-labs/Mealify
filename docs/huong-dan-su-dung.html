@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Hướng dẫn sử dụng — Mealify</title>
+  <style>
+    @page { size: A4; margin: 16mm 16mm; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #1c1c1c;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 12pt;
+      line-height: 1.45;
+    }
+    main { max-width: 178mm; margin: 0 auto; }
+    h1 {
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 16pt;
+      font-weight: 700;
+      text-align: center;
+      margin: 0 0 2px;
+      line-height: 1.25;
+    }
+    .subtitle {
+      font-family: "Segoe UI", Arial, sans-serif;
+      text-align: center;
+      font-size: 11pt;
+      margin: 0 0 12px;
+    }
+    h2 {
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 12.5pt;
+      margin: 11px 0 4px;
+    }
+    p { margin: 0 0 6px; text-align: justify; }
+    ol { margin: 2px 0 6px; padding-left: 1.25em; }
+    li { margin: 0 0 5px; text-align: justify; }
+    a { color: #0b57d0; word-break: break-all; }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 11pt;
+    }
+    @media screen {
+      body { background: #eee; padding: 16px 0; }
+      main {
+        width: 210mm;
+        min-height: 297mm;
+        max-width: none;
+        padding: 16mm;
+        background: #fff;
+        box-shadow: 0 0 0 1px #ddd;
+      }
+    }
+    @media print {
+      main { width: auto; min-height: 0; padding: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>HƯỚNG DẪN SỬ DỤNG</h1>
+    <p class="subtitle">Mealify — trợ lý thực đơn và mua sắm Bách Hóa Xanh trên Telegram</p>
+
+    <h2>1. Mục đích</h2>
+    <p>Mealify là chatbot trên Telegram. Người dùng nói nhu cầu ăn uống bằng tiếng Việt. Bot gợi ý món và nguyên liệu, sau đó hỗ trợ tìm hàng trên Bách Hóa Xanh, thêm vào giỏ, đặt giao hàng và thanh toán bằng QR.</p>
+
+    <h2>2. Điều kiện sử dụng</h2>
+    <p>Máy cần cài Telegram. Mở bot tại <a href="https://t.me/mealify_bot">https://t.me/mealify_bot</a> và chỉ trò chuyện trong chat riêng. Gợi ý món không cần đăng nhập. Các thao tác tìm hàng, giỏ và đặt hàng cần một số điện thoại đã có tài khoản Bách Hóa Xanh. Có thể dùng số điện thoại thật của người chấm.</p>
+
+    <h2>3. Tài khoản dùng thử</h2>
+    <p>Bot không có mật khẩu. Gửi <code>/login</code> kèm số điện thoại Bách Hóa Xanh, ví dụ <code>/login 09xxxxxxxx</code>. Bách Hóa Xanh gửi mã OTP về đúng số đó. Gửi <code>/verify</code> kèm mã vừa nhận. Gửi <code>/status</code> để kiểm tra đã kết nối. Gửi <code>/profile</code> để xem tên và địa chỉ đã lưu. Khi dùng xong, gửi <code>/logout</code>. Lệnh này chỉ xóa phiên trên bot, không đăng xuất phiên web của Bách Hóa Xanh.</p>
+
+    <h2>4. Quy trình</h2>
+    <ol>
+      <li>Mở link bot và gửi <code>/help</code> để xem các lệnh.</li>
+      <li>Gửi <code>/meal ăn tối healthy cho 2 người</code>. Nếu câu nhắn không nêu số người, bot tính cho 4 người. Bot trả về ba món bữa tối; mỗi món có mô tả và danh sách nguyên liệu.</li>
+      <li>Đăng nhập theo mục 3 nếu chưa kết nối tài khoản Bách Hóa Xanh.</li>
+      <li>Gửi <code>/location</code>. Chọn một địa chỉ đã lưu, hoặc tạo địa chỉ mới bằng cách nhập số nhà, chọn tỉnh, chọn phường và xác nhận. Bot gắn địa chỉ này với giỏ hàng.</li>
+      <li>Gửi <code>/search trứng gà</code>, rồi bấm <strong>Thêm</strong> trên kết quả. Khi cần số lượng khác 1, gửi <code>/add &lt;mã sản phẩm&gt; [số lượng]</code>. Gửi <code>/cart</code> để xem giỏ và tạm tính.</li>
+      <li>Trong giỏ, bấm <strong>Tiến hành đặt hàng</strong>, chọn khung giờ giao và xác nhận. Gửi <code>/pay</code> để nhận QR cùng nội dung chuyển khoản. Sau khi chuyển khoản, gửi <code>/checkpay</code>. Nếu muốn hủy, gửi <code>/cancel-order</code> rồi xác nhận trên nút bấm.</li>
+    </ol>
+
+    <h2>5. Lưu ý</h2>
+    <p>Mỗi lần xác thực OTP thành công, Bách Hóa Xanh tạo giỏ mới và xóa những món chưa đặt. Bot không tư vấn dinh dưỡng hay lượng calo. Đơn được tạo là đơn hàng thật trên Bách Hóa Xanh, nên chỉ xác nhận đặt khi đã kiểm tra địa chỉ, sản phẩm và số tiền.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Mealify — Bản trình chiếu</title>
+  <style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e8e8e8;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #1b1b1b;
+    }
+    .slide {
+      width: 297mm;
+      height: 210mm;
+      padding: 16mm 18mm 14mm;
+      page-break-after: always;
+      break-after: page;
+      background: #fff;
+      position: relative;
+      overflow: hidden;
+    }
+    .slide:last-child { page-break-after: auto; break-after: auto; }
+    .kicker {
+      margin: 0 0 6px;
+      color: #0b6b4a;
+      font-size: 12pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 28pt;
+      line-height: 1.15;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 26pt;
+      line-height: 1.15;
+    }
+    p, li { font-size: 16pt; line-height: 1.35; }
+    p { margin: 0 0 8px; }
+    ul, ol { margin: 0; padding-left: 1.15em; }
+    li { margin: 0 0 7px; }
+    .footer {
+      position: absolute;
+      left: 18mm;
+      right: 18mm;
+      bottom: 8mm;
+      display: flex;
+      justify-content: space-between;
+      color: #667;
+      font-size: 11pt;
+    }
+    .bar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 6mm;
+      background: #0b6b4a;
+    }
+    .cover {
+      background: #0b6b4a;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .cover h1 { font-size: 42pt; margin-bottom: 8px; }
+    .cover p { font-size: 18pt; max-width: 220mm; }
+    .cover .link { margin-top: 16px; font-size: 16pt; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .flow span {
+      background: #e7f5ee;
+      color: #0b6b4a;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 15pt;
+      font-weight: 650;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15pt;
+    }
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 7px 10px;
+      border-bottom: 1px solid #ddd;
+    }
+    th { color: #0b6b4a; font-size: 13pt; }
+    @media print {
+      html, body { background: #fff; }
+      .slide { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <section class="slide cover">
+    <p class="kicker" style="color:#d7f5e8;">Bản trình chiếu</p>
+    <h1>Mealify</h1>
+    <p>Từ câu “tối nay ăn gì” tới giỏ hàng Bách Hóa Xanh và thanh toán QR, ngay trong Telegram.</p>
+    <p class="link">https://t.me/mealify_bot</p>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Vấn đề</p>
+    <h2>Muốn nấu một bữa, phải làm ba việc rời nhau</h2>
+    <ul>
+      <li>Tự nghĩ món phù hợp số người và khẩu vị.</li>
+      <li>Tự kê nguyên liệu, rồi tự đổi từng dòng thành sản phẩm trên app.</li>
+      <li>Tự tìm, thêm giỏ, chọn giờ giao và thanh toán.</li>
+    </ul>
+    <p>Mỗi bước nằm ở một chỗ khác nhau, nên người dùng dễ bỏ giữa chừng.</p>
+    <div class="footer"><span>Mealify</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Ràng buộc</p>
+    <h2>Không để mô hình ngôn ngữ tự đặt hàng</h2>
+    <ul>
+      <li>Gợi ý món là việc của AI: hiểu câu nói và đề xuất món, nguyên liệu.</li>
+      <li>Giỏ, đơn và tiền là việc của hệ thống: chỉ chạy khi người dùng xác nhận.</li>
+      <li>Một câu chat sai không được phép thành một đơn Bách Hóa Xanh thật.</li>
+    </ul>
+    <div class="footer"><span>Mealify</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Giải pháp</p>
+    <h2>Một bot Telegram nối thực đơn với giỏ hàng</h2>
+    <div class="flow">
+      <span>Nhu cầu ăn</span>
+      <span>3 món gợi ý</span>
+      <span>Nguyên liệu</span>
+      <span>Tìm hàng BHX</span>
+      <span>Giỏ</span>
+      <span>QR thanh toán</span>
+    </div>
+    <p style="margin-top:16px;">Người dùng chat tiếng Việt trong chat riêng. Gemini đề xuất ba món bữa tối. Phần tìm hàng, thêm giỏ, chọn giờ giao, đặt đơn và QR do backend gọi API Bách Hóa Xanh.</p>
+    <div class="footer"><span>Mealify</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Ví dụ</p>
+    <h2>“Ăn tối healthy cho 2 người”</h2>
+    <ol>
+      <li>Người dùng gửi <strong>/meal ăn tối healthy cho 2 người</strong>.</li>
+      <li>Bot trả ba món. Mỗi món có mô tả và nguyên liệu tính theo số người. Không nói số người thì bot tính cho 4 người.</li>
+      <li>Sau khi đăng nhập và chọn địa chỉ, người dùng tìm từng món trên BHX, bấm Thêm, xem giỏ rồi thanh toán QR.</li>
+    </ol>
+    <div class="footer"><span>Mealify</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Cách làm</p>
+    <h2>AI dừng ở món ăn. Backend giữ đơn hàng.</h2>
+    <table>
+      <tr><th>Việc</th><th>Ai làm</th></tr>
+      <tr><td>Hiểu câu nói, gợi ý ba món, viết nguyên liệu tiếng Việt</td><td>Google Gemini, JSON theo schema</td></tr>
+      <tr><td>Đăng nhập OTP, địa chỉ, tìm hàng, giỏ, giờ giao, đặt, QR, hủy</td><td>Backend NestJS và API Bách Hóa Xanh</td></tr>
+      <tr><td>Xác nhận trước khi đặt hoặc hủy</td><td>Người dùng, bằng nút trên Telegram</td></tr>
+    </table>
+    <p style="margin-top:12px;">Cookie đăng nhập được mã hóa trước khi lưu. Mô hình không nhận cookie, không sửa giỏ và không tạo QR.</p>
+    <div class="footer"><span>Mealify</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Dùng thử</p>
+    <h2>Giám khảo mở bot và dùng số điện thoại thật</h2>
+    <ul>
+      <li>Link: https://t.me/mealify_bot. Chỉ chat riêng.</li>
+      <li>Gợi ý món: <strong>/meal ăn tối healthy cho 2 người</strong>. Không cần đăng nhập.</li>
+      <li>Mua hàng: <strong>/login</strong> bằng số Bách Hóa Xanh của mình, rồi <strong>/verify</strong> với OTP gửi về số đó.</li>
+      <li>Tiếp theo: <strong>/location</strong>, <strong>/search</strong>, <strong>/cart</strong>, đặt hàng, <strong>/pay</strong>, <strong>/checkpay</strong>.</li>
+    </ul>
+    <div class="footer"><span>Mealify</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Công nghệ</p>
+    <h2>Một backend, hai bảng. AI là một lớp gợi ý.</h2>
+    <ul>
+      <li>NestJS 11, TypeScript, Node.js 22, PostgreSQL 15, Prisma.</li>
+      <li>Telegram Bot API (long polling) và API Bách Hóa Xanh.</li>
+      <li>Google Gemini là lớp gợi ý món. Bản demo chưa dùng LangGraph; có thể nâng cấp thêm sau.</li>
+      <li>Dữ liệu hội thoại nằm ở <strong>bhx_account</strong> và <strong>conversation_session</strong>.</li>
+    </ul>
+    <div class="footer"><span>Mealify</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <p class="kicker">Phạm vi bản nộp</p>
+    <h2>Làm trọn một bữa ăn, không làm nền tảng dinh dưỡng</h2>
+    <ul>
+      <li>Có: gợi ý bữa tối, đăng nhập OTP, địa chỉ, tìm và thêm hàng, giỏ, khung giờ giao, QR, kiểm tra thanh toán, hủy đơn.</li>
+      <li>Không có: tính calo, trí nhớ dài hạn, thực đơn nhiều ngày, so sánh siêu thị khác, tối ưu giá.</li>
+    </ul>
+    <p>Đơn tạo trên bot là đơn Bách Hóa Xanh thật. Mỗi lần đăng nhập OTP, giỏ chưa đặt được làm mới.</p>
+    <div class="footer"><span>Mealify</span><span>9</span></div>
+  </section>
+
+  <section class="slide cover">
+    <p class="kicker" style="color:#d7f5e8;">Bắt đầu</p>
+    <h1>https://t.me/mealify_bot</h1>
+    <p>Nói món muốn ăn. Đăng nhập bằng số Bách Hóa Xanh của bạn khi muốn mua.</p>
+    <p class="link">Gửi /help trong chat riêng với bot.</p>
+  </section>
+</body>
+</html>
